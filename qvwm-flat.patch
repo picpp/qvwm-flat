@@ -1,8 +1,16 @@
 diff --git a/src/button.cc b/src/button.cc
-index 63562b4..81b4f9d 100644
+index 63562b4..e57ffc6 100644
 --- a/src/button.cc
 +++ b/src/button.cc
-@@ -101,6 +101,10 @@ void Button::UnmapButton()
+@@ -43,6 +43,7 @@ Button::Button(Window pWin, const Rect& rect)
+ 
+   // initialize state
+   state = NORMAL;
++  hover = False;
+ 
+   attributes.background_pixel = ButtonColor.pixel;
+   attributes.event_mask = ExposureMask | ButtonPressMask | ButtonReleaseMask |
+@@ -101,6 +102,10 @@ void Button::UnmapButton()
   */
  void Button::DrawButton()
  {
@@ -13,8 +21,77 @@ index 63562b4..81b4f9d 100644
    XPoint xp[3];
  
    xp[0].x = rc.width - 2;
+@@ -206,6 +211,8 @@ void Button::Button1Press()
+     case EnterNotify:
+       if (ev.xcrossing.window == frame) {
+ 	state = PUSH;
++	if (FlatStyle)
++	  hover = True;
+ 	DrawButton();
+       }
+       break;
+@@ -213,6 +220,7 @@ void Button::Button1Press()
+     case LeaveNotify:
+       if (ev.xcrossing.window == frame) {
+ 	state = NORMAL;
++	hover = False;
+ 	DrawButton();
+       }
+       break;
+@@ -234,13 +242,31 @@ void Button::Button3Release(const Point& ptRoot)
+ {
+ }
+ 
++/*
++ * SetHover --
++ *   Flat style: remember whether the pointer is over the button and draw
++ *   the button again if that changed.
++ */
++void Button::SetHover(Bool h)
++{
++  if (!FlatStyle)
++    return;
++
++  if (hover != h) {
++    hover = h;
++    DrawButton();
++  }
++}
++
+ void Button::Enter()
+ {
++  SetHover(True);
+   toolTip->SetTimer();
+ }
+ 
+ void Button::Leave()
+ {
++  SetHover(False);
+   toolTip->Disable();
+ }
+ 
+diff --git a/src/button.h b/src/button.h
+index 423ae3c..62fea48 100644
+--- a/src/button.h
++++ b/src/button.h
+@@ -39,6 +39,7 @@ protected:
+   Window frame;
+   Rect rc;
+   ButtonState state;
++  Bool hover;             // pointer is over the button (flat style only)
+ 
+   QvImage* imgBack;
+   QvImage* imgActiveBack;
+@@ -52,6 +53,7 @@ public:
+   Button(Window pWin, const Rect& rect);
+   virtual ~Button();
+   void SetState(ButtonState bs) { state = bs; }
++  void SetHover(Bool h);
+   Bool CheckState(ButtonState bs) const { return state & bs; }
+   Rect GetRect() const { return rc; }
+   void SetRect(const Rect& rect) { rc = rect; }
 diff --git a/src/fbutton.cc b/src/fbutton.cc
-index 3c38329..87690b1 100644
+index 3c38329..2109223 100644
 --- a/src/fbutton.cc
 +++ b/src/fbutton.cc
 @@ -57,6 +57,7 @@ void FrameButton::ChangeImage(ButtonName bn)
@@ -25,7 +102,7 @@ index 3c38329..87690b1 100644
    toolTip->SetString(desc[bn], &fsTitle);
  }
  
-@@ -66,6 +67,56 @@ void FrameButton::ChangeImage(ButtonName bn)
+@@ -66,6 +67,60 @@ void FrameButton::ChangeImage(ButtonName bn)
   */
  void FrameButton::DrawButton()
  {
@@ -36,13 +113,17 @@ index 3c38329..87690b1 100644
 +    unsigned long fg = act ? TitleStringActiveColor.pixel
 +			   : TitleStringColor.pixel;
 +
-+    if (state == PUSH) {
++    if (state == PUSH || hover) {
++      // close turns red under the pointer; the others get the hover
++      // colour, and the border colour while pressed
 +      if (curName == CLOSE) {
 +	bg = FlatCloseColor.pixel;
 +	fg = white.pixel;
 +      }
-+      else
++      else if (state == PUSH)
 +	bg = FlatBorderColor.pixel;
++      else
++	bg = FlatHoverColor.pixel;
 +    }
 +
 +    if (TitlebarImage)
@@ -275,20 +356,22 @@ index 7ad33f2..d2bb6ed 100644
    xp[0].y = 0;
    xp[1].x = 0;
 diff --git a/src/main.cc b/src/main.cc
-index 1382c5b..42fecc2 100644
+index 1382c5b..00d08aa 100644
 --- a/src/main.cc
 +++ b/src/main.cc
-@@ -599,6 +599,9 @@ void SetColor()
+@@ -599,6 +599,11 @@ void SetColor()
    CursorColor = white;
    TooltipColor = lightYellow;
    TooltipStringColor = black;
 +  FlatBorderColor = darkGray;
 +  FlatAccentColor = blue;
 +  CreateColor(0xc4c4, 0x2b2b, 0x1c1c, &FlatCloseColor, &black, "close red");
++  FlatHoverColor = gray;
++  ButtonHoverColor = gray;
  }
  
  /*
-@@ -941,5 +944,11 @@ void RestartQvwm(Bool minimumRestart, int count, Bool cleanup)
+@@ -941,5 +946,11 @@ void RestartQvwm(Bool minimumRestart, int count, Bool cleanup)
  
    argv[j] = NULL;
    
@@ -566,7 +649,7 @@ index 6287e75..d067b0c 100644
    void UnmapMenu() {
      ASSERT(ctrlMenu);
 diff --git a/src/qvwmrc.cc b/src/qvwmrc.cc
-index 269942a..1fe13e6 100644
+index 269942a..7d1ca86 100644
 --- a/src/qvwmrc.cc
 +++ b/src/qvwmrc.cc
 @@ -86,6 +86,10 @@ int GradMenuMapSpeed                = 5;
@@ -580,17 +663,19 @@ index 269942a..1fe13e6 100644
  int GradTitlebarColors              = 40;
  Bool OnTopPager                     = False;
  double ShiftMoveRatio               = 1.0;
-@@ -226,6 +230,9 @@ XColor StartMenuLogoColor;	// black
+@@ -226,6 +230,11 @@ XColor StartMenuLogoColor;	// black
  XColor CursorColor;		// white
  XColor TooltipColor;		// lightYellow
  XColor TooltipStringColor;	// black
 +XColor FlatBorderColor;		// darkGray
 +XColor FlatAccentColor;		// blue
 +XColor FlatCloseColor;		// red
++XColor FlatHoverColor;		// gray
++XColor ButtonHoverColor;	// gray
  
  /*
   * Default fonts
-@@ -360,6 +367,8 @@ VariableTable varTable[] =
+@@ -360,6 +369,8 @@ VariableTable varTable[] =
     {"GradTaskbarMotion",	F_BOOL,		&GradTaskbarMotion},
     {"GradTaskbarMotionSpeed",	F_POSITIVE,	&GradTaskbarMotionSpeed},
     {"GradTitlebar",		F_BOOL,		&GradTitlebar},
@@ -599,13 +684,15 @@ index 269942a..1fe13e6 100644
     {"GradTitlebarColors",	F_POSITIVE,	&GradTitlebarColors},
     {"OnTopPager",               F_BOOL,         &OnTopPager},
     {"IconSize",			F_POSITIVE,	&IconSize},
-@@ -468,9 +477,14 @@ VariableTable varTable[] =
+@@ -468,9 +479,16 @@ VariableTable varTable[] =
     {"DesktopActiveColor",	F_COLOR,	&DesktopActiveColor},
     {"StartMenuLogoColor",	F_COLOR,	&StartMenuLogoColor},
     {"CursorColor",		F_COLOR,	&CursorColor},
 +   {"FlatBorderColor",		F_COLOR,	&FlatBorderColor},
 +   {"FlatAccentColor",		F_COLOR,	&FlatAccentColor},
 +   {"FlatCloseColor",		F_COLOR,	&FlatCloseColor},
++   {"FlatHoverColor",		F_COLOR,	&FlatHoverColor},
++   {"ButtonHoverColor",		F_COLOR,	&ButtonHoverColor},
     {"TooltipColor",		F_COLOR,	&TooltipColor},
     {"TooltipStringColor",	F_COLOR,	&TooltipStringColor},
     {"DefaultFont",		F_STRING,	&DefaultFont},
@@ -615,10 +702,10 @@ index 269942a..1fe13e6 100644
     {"TaskbarFont",		F_STRING,	&TaskbarFont},
     {"TaskbarBoldFont",		F_STRING,	&TaskbarBoldFont},
 diff --git a/src/qvwmrc.h b/src/qvwmrc.h
-index 3739048..1ffa60e 100644
+index 3739048..da7952c 100644
 --- a/src/qvwmrc.h
 +++ b/src/qvwmrc.h
-@@ -87,6 +87,13 @@ extern int GradMenuMapSpeed;
+@@ -87,6 +87,15 @@ extern int GradMenuMapSpeed;
  extern Bool GradTaskbarMotion;
  extern int GradTaskbarMotionSpeed;
  extern Bool GradTitlebar;
@@ -629,11 +716,13 @@ index 3739048..1ffa60e 100644
 +extern XColor FlatBorderColor;
 +extern XColor FlatAccentColor;
 +extern XColor FlatCloseColor;
++extern XColor FlatHoverColor;
++extern XColor ButtonHoverColor;
  extern int GradTitlebarColors;
  extern Bool OnTopPager;
  extern double ShiftMoveRatio;
 diff --git a/src/sbutton.cc b/src/sbutton.cc
-index 803d12a..09f9c44 100644
+index 803d12a..44ead4b 100644
 --- a/src/sbutton.cc
 +++ b/src/sbutton.cc
 @@ -63,6 +63,9 @@ void StartButton::DrawButton()
@@ -646,7 +735,7 @@ index 803d12a..09f9c44 100644
    if (CheckState(PUSH)) {
      XSetForeground(display, gcDash, black.pixel);
      XDrawRectangle(display, frame, gcDash, 3, 3, rc.width - 7, rc.height - 7);
-@@ -71,6 +74,19 @@ void StartButton::DrawActive()
+@@ -71,6 +74,21 @@ void StartButton::DrawActive()
  
  void StartButton::FillBackground()
  {
@@ -657,6 +746,8 @@ index 803d12a..09f9c44 100644
 +    }
 +    if (CheckState(PUSH))
 +      XSetWindowBackground(display, frame, ButtonActiveColor.pixel);
++    else if (hover)
++      XSetWindowBackground(display, frame, ButtonHoverColor.pixel);
 +    else
 +      XSetWindowBackground(display, frame, ButtonColor.pixel);
 +    XClearWindow(display, frame);
@@ -782,28 +873,24 @@ index a8cc88d..fddedbb 100644
    xp[0].y = 0;
    xp[1].x = 0;
 diff --git a/src/tbutton.cc b/src/tbutton.cc
-index 2465c48..9da9fd1 100644
+index 2465c48..4fb1a33 100644
 --- a/src/tbutton.cc
 +++ b/src/tbutton.cc
-@@ -174,6 +174,17 @@ void TaskbarButton::DrawButton()
+@@ -174,6 +174,13 @@ void TaskbarButton::DrawButton()
    // Draw the title of the taskbar button.
    DrawName();
  
 +  if (FlatStyle && CheckState(PUSH) && focus) {
-+    // accent bar under the focused window's button
-+    int bw = rc.width / 3;
-+
-+    if (bw > 24)
-+      bw = 24;
++    // accent bar at the left, under the icon of the focused window's button
 +    XSetForeground(display, gc, FlatAccentColor.pixel);
-+    XFillRectangle(display, frame, gc, (rc.width - bw) / 2, rc.height - 3,
-+		   bw, 3);
++    XFillRectangle(display, frame, gc, offset.x, rc.height - 3,
++		   SYMBOL_SIZE, 3);
 +  }
 +
    Button::DrawButton();
  }
  
-@@ -183,6 +194,20 @@ void TaskbarButton::DrawButton()
+@@ -183,6 +190,22 @@ void TaskbarButton::DrawButton()
   */
  void TaskbarButton::FillBackground()
  {
@@ -815,6 +902,8 @@ index 2465c48..9da9fd1 100644
 +    }
 +    if (CheckState(PUSH))
 +      XSetWindowBackground(display, frame, ButtonActiveColor.pixel);
++    else if (hover)
++      XSetWindowBackground(display, frame, ButtonHoverColor.pixel);
 +    else
 +      XSetWindowBackground(display, frame, ButtonColor.pixel);
 +    XClearWindow(display, frame);
@@ -824,6 +913,15 @@ index 2465c48..9da9fd1 100644
    if (CheckState(PUSH) && focus) {
      if (TaskbarImage) {
        imgBack->SetBackground(None);
+@@ -369,6 +392,8 @@ void TaskbarButton::Enter()
+   // if a start menu or abbreviated by ...
+   if (shortname == NULL || strcmp(name, shortname) != 0)
+     Button::Enter();
++  else
++    SetHover(True);
+ }
+ 
+ void TaskbarButton::MoveResizeButton(const Rect& rect)
 diff --git a/src/util.cc b/src/util.cc
 index e544068..a835c86 100644
 --- a/src/util.cc
