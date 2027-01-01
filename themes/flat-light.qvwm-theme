@@ -9,6 +9,8 @@ CornerRadius		= 8
 FlatBorderColor		= "#b9b9b9"
 FlatAccentColor		= "#0067c0"
 FlatCloseColor		= "#c42b1c"
+FlatHoverColor		= "#e5e5e5"
+ButtonHoverColor	= "#f7f9fb"
 
 DefaultFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
 
