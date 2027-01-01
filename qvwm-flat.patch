@@ -1,0 +1,1107 @@
+diff --git a/src/button.cc b/src/button.cc
+index 63562b4..81b4f9d 100644
+--- a/src/button.cc
++++ b/src/button.cc
+@@ -101,6 +101,10 @@ void Button::UnmapButton()
+  */
+ void Button::DrawButton()
+ {
++  // flat style: no raised edges; subclasses draw what they need
++  if (FlatStyle)
++    return;
++
+   XPoint xp[3];
+ 
+   xp[0].x = rc.width - 2;
+diff --git a/src/fbutton.cc b/src/fbutton.cc
+index 3c38329..87690b1 100644
+--- a/src/fbutton.cc
++++ b/src/fbutton.cc
+@@ -57,6 +57,7 @@ void FrameButton::ChangeImage(ButtonName bn)
+ {
+   QvImage::Destroy(img);
+   img = imgButton[bn]->Duplicate();
++  curName = bn;
+   toolTip->SetString(desc[bn], &fsTitle);
+ }
+ 
+@@ -66,6 +67,56 @@ void FrameButton::ChangeImage(ButtonName bn)
+  */
+ void FrameButton::DrawButton()
+ {
++  if (FlatStyle) {
++    // flat style: title bar colour as background, symbol drawn as lines
++    Bool act = qvWm->CheckFocus();
++    unsigned long bg = act ? TitlebarActiveColor.pixel : TitlebarColor.pixel;
++    unsigned long fg = act ? TitleStringActiveColor.pixel
++			   : TitleStringColor.pixel;
++
++    if (state == PUSH) {
++      if (curName == CLOSE) {
++	bg = FlatCloseColor.pixel;
++	fg = white.pixel;
++      }
++      else
++	bg = FlatBorderColor.pixel;
++    }
++
++    if (TitlebarImage)
++      imgBack->SetBackground(None);
++    if (TitlebarActiveImage)
++      imgActiveBack->SetBackground(None);
++    XSetWindowBackground(display, frame, bg);
++    XClearWindow(display, frame);
++
++    int s = 8;
++    int x = (rc.width - s) / 2;
++    int y = (rc.height - s) / 2;
++
++    XSetForeground(display, gc, fg);
++    switch (curName) {
++    case MINIMIZE:
++      XDrawLine(display, frame, gc, x, y + s / 2, x + s, y + s / 2);
++      break;
++    case MAXIMIZE:
++      XDrawRectangle(display, frame, gc, x, y, s, s);
++      break;
++    case RESTORE:
++      XDrawRectangle(display, frame, gc, x, y + 2, s - 2, s - 2);
++      XDrawLine(display, frame, gc, x + 2, y, x + s, y);
++      XDrawLine(display, frame, gc, x + s, y, x + s, y + s - 2);
++      XDrawPoint(display, frame, gc, x + 2, y + 1);
++      XDrawPoint(display, frame, gc, x + s - 1, y + s - 2);
++      break;
++    case CLOSE:
++      XDrawLine(display, frame, gc, x, y, x + s, y + s);
++      XDrawLine(display, frame, gc, x, y + s, x + s, y);
++      break;
++    }
++    return;
++  }
++
+   if (qvWm->CheckFocus()) {
+     if (TitlebarImage)
+       imgBack->SetBackground(None);
+diff --git a/src/fbutton.h b/src/fbutton.h
+index e2ba680..30c0b1b 100644
+--- a/src/fbutton.h
++++ b/src/fbutton.h
+@@ -49,6 +49,7 @@ public:
+   virtual ~FrameButton();
+ 
+   void ChangeImage(ButtonName bn);
++  ButtonName curName;
+   void DrawButton();
+   virtual void ExecButtonFunc(ButtonState bs) = 0;
+   void Button1Press();
+diff --git a/src/frame.cc b/src/frame.cc
+index c3342d1..70f0c84 100644
+--- a/src/frame.cc
++++ b/src/frame.cc
+@@ -36,6 +36,7 @@
+ #include "callback.h"
+ #include "mini.h"
+ #include "pager.h"
++#include <math.h>
+ 
+ QvImage* Qvwm::imgFrame;
+ QvImage* Qvwm::imgActiveFrame;
+@@ -255,6 +256,73 @@ void Qvwm::ChangeFrameFocus()
+   }
+ }
+ 
++/*
++ * RoundInset --
++ *   Number of pixels cut off at row y (0 = outermost) of a corner with
++ *   radius r.
++ */
++int Qvwm::RoundInset(int r, int y)
++{
++  if (y >= r)
++    return 0;
++
++  double d = r - y - 0.5;
++  int in = r - (int)(sqrt((double)r * r - d * d) + 0.5);
++
++  return in < 0 ? 0 : in;
++}
++
++/*
++ * GetCornerRadius --
++ *   Corner radius of this window, 0 for a square frame.
++ */
++int Qvwm::GetCornerRadius()
++{
++  if (!FlatStyle || CornerRadius <= 0 || this == rootQvwm)
++    return 0;
++  if (CheckFlags(SHAPED) || CheckStatus(MAXIMIZE_WINDOW))
++    return 0;
++  if (!CheckFlags(BORDER))
++    return 0;
++
++  int r = CornerRadius;
++  if (r > TITLE_HEIGHT + TOP_BORDER - 2)
++    r = TITLE_HEIGHT + TOP_BORDER - 2;
++  if (r > 16)
++    r = 16;
++  return r;
++}
++
++/*
++ * DrawFlatCorner --
++ *   Draw the one pixel outline of a corner window, rounded if r > 0.
++ */
++void Qvwm::DrawFlatCorner(Window win, const Rect& rect, int r, Bool right,
++			  Bool bottom)
++{
++  int w = rect.width, h = rect.height;
++  int y, x1, x2;
++
++#define FX(x) (right ? w - 1 - (x) : (x))
++#define FY(y) (bottom ? h - 1 - (y) : (y))
++  XSetForeground(display, gc, FlatBorderColor.pixel);
++
++  // the edge that runs along the top (or bottom) of the frame
++  XDrawLine(display, win, gc, FX(RoundInset(r, 0)), FY(0), FX(w - 1), FY(0));
++  // the edge that runs along the side of the frame
++  XDrawLine(display, win, gc, FX(0), FY(r), FX(0), FY(h - 1));
++  // the arc
++  for (y = 1; y < r; y++) {
++    x1 = RoundInset(r, y);
++    x2 = RoundInset(r, y - 1) - 1;
++    if (x2 < x1)
++      x2 = x1;
++    XDrawLine(display, win, gc, FX(x1), FY(y), FX(x2), FY(y));
++  }
++#undef FX
++#undef FY
++}
++
+ /*
+  * DrawFrame --
+  *   Draw frame window.
+@@ -263,6 +331,34 @@ void Qvwm::DrawFrame(Window win)
+ {
+   XPoint xp[3];
+ 
++  if (FlatStyle) {
++    // flat style: a one pixel outline around the frame, nothing inside
++    if (CheckFlags(BORDER)) {
++      int r = GetCornerRadius();
++
++      XSetForeground(display, gc, FlatBorderColor.pixel);
++      if (win == side[F_LEFT])
++	XDrawLine(display, win, gc, 0, 0, 0, rcSide[F_LEFT].height - 1);
++      else if (win == side[F_RIGHT])
++	XDrawLine(display, win, gc, rcSide[F_RIGHT].width - 1, 0,
++		  rcSide[F_RIGHT].width - 1, rcSide[F_RIGHT].height - 1);
++      else if (win == side[F_TOP])
++	XDrawLine(display, win, gc, 0, 0, rcSide[F_TOP].width - 1, 0);
++      else if (win == side[F_BOTTOM])
++	XDrawLine(display, win, gc, 0, rcSide[F_BOTTOM].height - 1,
++		  rcSide[F_BOTTOM].width - 1, rcSide[F_BOTTOM].height - 1);
++      else if (win == corner[F_TLEFT])
++	DrawFlatCorner(win, rcCorner[F_TLEFT], r, False, False);
++      else if (win == corner[F_TRIGHT])
++	DrawFlatCorner(win, rcCorner[F_TRIGHT], r, True, False);
++      else if (win == corner[F_BLEFT])
++	DrawFlatCorner(win, rcCorner[F_BLEFT], r, False, True);
++      else if (win == corner[F_BRIGHT])
++	DrawFlatCorner(win, rcCorner[F_BRIGHT], r, True, True);
++    }
++    return;
++  }
++
+   if (CheckFlags(BORDER)) {
+     if (win == side[F_LEFT]) {  // left side
+       XSetForeground(display, gc, gray.pixel);
+@@ -542,6 +638,11 @@ void Qvwm::CalcFramePos(const Rect& rcFrame, Rect* rcParent, Rect* rcTitle,
+   rcButton[0].x = rcTitle->width - (BUTTON_WIDTH*3 + 4);
+   rcButton[1].x = rcTitle->width - (BUTTON_WIDTH*2 + 4);
+   rcButton[2].x = rcTitle->width - (BUTTON_WIDTH + 2);
++  if (FlatStyle) {
++    rcButton[0].x = rcTitle->width - BUTTON_WIDTH * 3;
++    rcButton[1].x = rcTitle->width - BUTTON_WIDTH * 2;
++    rcButton[2].x = rcTitle->width - BUTTON_WIDTH;
++  }
+   if (!(CheckFlags(BUTTON3))) {
+     rcButton[0].x = rcButton[1].x;
+     rcButton[1].x = rcButton[2].x;
+@@ -676,6 +777,8 @@ void Qvwm::RedrawWindow(Bool delay)
+ 
+   if (CheckFlags(SHAPED))
+     SetShape();
++  else
++    SetRoundShape();
+ 
+   if (UsePager) {
+     ASSERT(pager);
+diff --git a/src/indicator.cc b/src/indicator.cc
+index b7ff837..8837c1e 100644
+--- a/src/indicator.cc
++++ b/src/indicator.cc
+@@ -65,7 +65,7 @@ void Indicator::CreateIndicator(Window w)
+   XSetWindowAttributes attributes;
+   unsigned long valueMask;
+   
+-  attributes.background_pixel = gray.pixel;
++  attributes.background_pixel = FlatStyle ? TaskbarColor.pixel : gray.pixel;
+   valueMask = CWBackPixel;
+ 
+   parent = XCreateWindow(display, taskBar->tbox,
+diff --git a/src/info_display.cc b/src/info_display.cc
+index 7ad33f2..d2bb6ed 100644
+--- a/src/info_display.cc
++++ b/src/info_display.cc
+@@ -26,6 +26,7 @@
+ #include <X11/Xlib.h>
+ #include "main.h"
+ #include "info_display.h"
++#include "qvwmrc.h"
+ 
+ #define X_MARGIN 10
+ #define Y_MARGIN 6
+@@ -88,6 +89,12 @@ void InfoDisplay::Draw()
+ 
+   XPoint xp[3];
+ 
++  if (FlatStyle) {
++    XSetForeground(display, gc, FlatBorderColor.pixel);
++    XDrawRectangle(display, frame, gc, 0, 0, rc.width - 1, rc.height - 1);
++    return;
++  }
++
+   xp[0].x = rc.width - 2;
+   xp[0].y = 0;
+   xp[1].x = 0;
+diff --git a/src/main.cc b/src/main.cc
+index 1382c5b..42fecc2 100644
+--- a/src/main.cc
++++ b/src/main.cc
+@@ -599,6 +599,9 @@ void SetColor()
+   CursorColor = white;
+   TooltipColor = lightYellow;
+   TooltipStringColor = black;
++  FlatBorderColor = darkGray;
++  FlatAccentColor = blue;
++  CreateColor(0xc4c4, 0x2b2b, 0x1c1c, &FlatCloseColor, &black, "close red");
+ }
+ 
+ /*
+@@ -941,5 +944,11 @@ void RestartQvwm(Bool minimumRestart, int count, Bool cleanup)
+ 
+   argv[j] = NULL;
+   
++  // When the restart was requested with SIGHUP we are inside the signal
++  // handler, where that signal is blocked.  The block survives execvp(),
++  // and the new qvwm would never see another SIGHUP.
++  sigset_t noSignals;
++  sigemptyset(&noSignals);
++  sigprocmask(SIG_SETMASK, &noSignals, NULL);
+   execvp(argv[0], (char *const*)argv);
+ }
+diff --git a/src/main.h b/src/main.h
+index b5b0e81..7b6c1e7 100644
+--- a/src/main.h
++++ b/src/main.h
+@@ -58,6 +58,18 @@ extern Event event;
+ extern FocusMgr focusMgr;
+ extern Desktop desktop;
+ 
++// Text drawing: with SmoothFont set (and built with USE_XFT) these use Xft,
++// otherwise they are the plain Xmb calls.
++extern void InitSmoothFont();
++extern int QvTextExtents(XFontSet fs, const char* str, int len,
++			 XRectangle* ink, XRectangle* log);
++extern void QvDrawString(Display* dpy, Drawable d, XFontSet fs, GC dgc,
++			 int x, int y, const char* str, int len);
++#define XmbTextExtents(fs, str, len, ink, log) \
++  QvTextExtents(fs, str, len, ink, log)
++#define XmbDrawString(dpy, d, fs, dgc, x, y, str, len) \
++  QvDrawString(dpy, d, fs, dgc, x, y, str, len)
++
+ extern Bool enableTaskbar, enablePager;
+ 
+ extern unsigned long* gradPattern;
+diff --git a/src/menu.cc b/src/menu.cc
+index df63cb5..964b17f 100644
+--- a/src/menu.cc
++++ b/src/menu.cc
+@@ -536,6 +536,12 @@ void Menu::DrawFrame()
+ {
+   XPoint xp[3];
+ 
++  if (FlatStyle) {
++    XSetForeground(display, ::gc, FlatBorderColor.pixel);
++    XDrawRectangle(display, frame, ::gc, 0, 0, rc.width - 1, rc.height - 1);
++    return;
++  }
++
+   xp[0].x = rc.width - 2;
+   xp[0].y = 0;
+   xp[1].x = 0;
+@@ -585,6 +591,12 @@ void Menu::DrawSeparator(int num)
+ {
+   ASSERT(num >= 0 && num < nitems);
+ 
++  if (FlatStyle) {
++    XSetForeground(display, ::gc, FlatBorderColor.pixel);
++    XDrawLine(display, item[num], ::gc, 4, 2, rc.width - 5, 2);
++    return;
++  }
++
+   XSetForeground(display, ::gc, darkGray.pixel);
+   XDrawLine(display, item[num], ::gc, 0, 2, rc.width-1, 2);
+ 
+@@ -592,6 +604,37 @@ void Menu::DrawSeparator(int num)
+   XDrawLine(display, item[num], ::gc, 0, 3, rc.width-1, 3);
+ }
+ 
++/*
++ * DrawFlatMark --
++ *   Flat style: draw the check mark, the radio dot or the submenu arrow of
++ *   a menu item with lines in the current text colour, so that they are
++ *   visible on light and on dark menus.
++ */
++static void DrawFlatMark(Window w, GC gc, int kind, int x, int y)
++{
++  XPoint xp[3];
++
++  switch (kind) {
++  case 0:  // check mark
++    xp[0].x = x;      xp[0].y = y + 3;
++    xp[1].x = x + 3;  xp[1].y = y + 6;
++    xp[2].x = x + 8;  xp[2].y = y;
++    XDrawLines(display, w, gc, xp, 3, CoordModeOrigin);
++    xp[0].y++; xp[1].y++; xp[2].y++;
++    XDrawLines(display, w, gc, xp, 3, CoordModeOrigin);
++    break;
++  case 1:  // radio dot
++    XFillArc(display, w, gc, x + 1, y, 6, 6, 0, 360 * 64);
++    break;
++  case 2:  // submenu arrow
++    xp[0].x = x + 2;  xp[0].y = y;
++    xp[1].x = x + 6;  xp[1].y = y + 4;
++    xp[2].x = x + 2;  xp[2].y = y + 8;
++    XDrawLines(display, w, gc, xp, 3, CoordModeOrigin);
++    break;
++  }
++}
++
+ /*
+  * DrawMenuContents --
+  *   Draw the contents of the menu.
+@@ -617,19 +660,35 @@ void Menu::DrawMenuContents(int num)
+       DrawRealString(item[num], fs, gc, imageArea, y, name[num]);
+     }
+     else {
+-      XSetForeground(display, gc, darkGray.pixel);
++      XSetForeground(display, gc,
++		     FlatStyle ? FlatBorderColor.pixel : darkGray.pixel);
+       DrawRealString(item[num], fs, gc, imageArea, y, name[num]);
+     }
+ 
+     if (IsChecked(func[num]) && img[num] == NULL)
+-      imgWhiteCheck[num]->Display(item[num], Point(5, middley-3));
++      {
++	if (FlatStyle)
++	  DrawFlatMark(item[num], gc, 0, 5, middley-3);
++	else
++	  imgWhiteCheck[num]->Display(item[num], Point(5, middley-3));
++      }
+ 
+     if (IsSelected(func[num]) && img[num] == NULL)
+-      imgWhiteSelector[num]->Display(item[num], Point(4, middley-3));
++      {
++	if (FlatStyle)
++	  DrawFlatMark(item[num], gc, 1, 4, middley-3);
++	else
++	  imgWhiteSelector[num]->Display(item[num], Point(4, middley-3));
++      }
+     
+     if (func[num] == Q_DIR)
+-      imgWhiteNext[num]->Display(item[num],
++      {
++	if (FlatStyle)
++	  DrawFlatMark(item[num], gc, 2, rc.width - 14, middley - 4);
++	else
++	  imgWhiteNext[num]->Display(item[num],
+ 				 Point(rc.width - 14, middley - 4));
++      }
+   }
+   else {
+     if (IsSelectable(func[num])) {
+@@ -637,21 +696,39 @@ void Menu::DrawMenuContents(int num)
+       DrawRealString(item[num], fs, gc, imageArea, y, name[num]);
+     }
+     else {
+-      XSetForeground(display, gc, white.pixel);
+-      DrawRealString(item[num], fs, gc, imageArea + 1, y + 1, name[num]);
+-      XSetForeground(display, gc, darkGray.pixel);
++      if (!FlatStyle) {
++	XSetForeground(display, gc, white.pixel);
++	DrawRealString(item[num], fs, gc, imageArea + 1, y + 1, name[num]);
++      }
++      XSetForeground(display, gc,
++		     FlatStyle ? FlatBorderColor.pixel : darkGray.pixel);
+       DrawRealString(item[num], fs, gc, imageArea, y, name[num]);
+     }
+ 
+     if (IsChecked(func[num]) && img[num] == NULL)
+-      imgBlackCheck[num]->Display(item[num], Point(5, middley-3));
++      {
++	if (FlatStyle)
++	  DrawFlatMark(item[num], gc, 0, 5, middley-3);
++	else
++	  imgBlackCheck[num]->Display(item[num], Point(5, middley-3));
++      }
+ 
+     if (IsSelected(func[num]) && img[num] == NULL)
+-      imgBlackSelector[num]->Display(item[num], Point(4, middley-3));
++      {
++	if (FlatStyle)
++	  DrawFlatMark(item[num], gc, 1, 4, middley-3);
++	else
++	  imgBlackSelector[num]->Display(item[num], Point(4, middley-3));
++      }
+     
+     if (func[num] == Q_DIR)
+-      imgBlackNext[num]->Display(item[num],
++      {
++	if (FlatStyle)
++	  DrawFlatMark(item[num], gc, 2, rc.width - 14, middley - 4);
++	else
++	  imgBlackNext[num]->Display(item[num],
+ 				 Point(rc.width - 14, middley - 4));
++      }
+   }
+ 
+   /*
+diff --git a/src/pager.cc b/src/pager.cc
+index 45deed8..37d2908 100644
+--- a/src/pager.cc
++++ b/src/pager.cc
+@@ -342,6 +342,12 @@ void Pager::DrawFrame()
+ {
+   XPoint xp[3];
+ 
++  if (FlatStyle) {
++    XSetForeground(display, gc, FlatBorderColor.pixel);
++    XDrawRectangle(display, frame, gc, 0, 0, rc.width - 1, rc.height - 1);
++    return;
++  }
++
+   xp[0].x = rc.width - 2;
+   xp[0].y = 0;
+   xp[1].x = 0;
+diff --git a/src/parse.cc b/src/parse.cc
+index 3b66d0d..3feac32 100644
+--- a/src/parse.cc
++++ b/src/parse.cc
+@@ -772,6 +772,8 @@ void SetFont()
+       }
+     }
+   }
++
++  InitSmoothFont();
+ }
+ 
+ /*
+diff --git a/src/qvwm.cc b/src/qvwm.cc
+index 8d41925..9433a83 100644
+--- a/src/qvwm.cc
++++ b/src/qvwm.cc
+@@ -77,6 +77,7 @@ Qvwm::Qvwm(Window w, Bool usrPos)
+ : wOrig(w)
+ {
+   flags = 0;
++  roundShaped = False;
+   status = 0;
+   mapped = False;
+   imgLarge = NULL;
+@@ -164,6 +165,8 @@ Qvwm::Qvwm(Window w, Bool usrPos)
+       SetFlags(SHAPED);
+       SetShape();
+     }
++    else
++      SetRoundShape();
+   }
+ #endif // USE_SHAPE
+ 
+@@ -778,6 +781,12 @@ void Qvwm::Initialize()
+   BORDER_WIDTH = FrameBorderWidth + 4;
+   TOP_BORDER = FrameBorderWidth + 2;
+ 
++  if (FlatStyle) {
++    // wide, borderless title buttons that fill the title bar height
++    BUTTON_HEIGHT = TITLE_HEIGHT;
++    BUTTON_WIDTH = TITLE_HEIGHT * 3 / 2;
++  }
++
+   CreateTitlebarPixmap();
+   CreateFramePixmap();
+ }
+diff --git a/src/qvwm.h b/src/qvwm.h
+index 6287e75..d067b0c 100644
+--- a/src/qvwm.h
++++ b/src/qvwm.h
+@@ -176,6 +176,7 @@ public:
+   static const int MOVEMENT = 13;
+ 
+   static int TITLE_HEIGHT;
++  Bool roundShaped;
+   static int BORDER_WIDTH;		// left, right and bottom border
+   static int TOP_BORDER;		// top border is special
+   static const int TITLE_EDGE = 3;      // the part of border below title
+@@ -264,6 +265,11 @@ public:
+   void LowerWindow();
+   void CloseWindow() { SendMessage(_XA_WM_DELETE_WINDOW); }
+   void SetShape();
++  void SetRoundShape();
++  int GetCornerRadius();
++  static int RoundInset(int r, int y);
++  void DrawFlatCorner(Window win, const Rect& rect, int r, Bool right,
++		      Bool bottom);
+ 
+   void UnmapMenu() {
+     ASSERT(ctrlMenu);
+diff --git a/src/qvwmrc.cc b/src/qvwmrc.cc
+index 269942a..1fe13e6 100644
+--- a/src/qvwmrc.cc
++++ b/src/qvwmrc.cc
+@@ -86,6 +86,10 @@ int GradMenuMapSpeed                = 5;
+ Bool GradTaskbarMotion              = True;
+ int GradTaskbarMotionSpeed          = 10;
+ Bool GradTitlebar                   = False;
++Bool FlatStyle                      = False;
++int CornerRadius                    = 0;
++const char* SmoothFont              = NULL;
++const char* SmoothBoldFont          = NULL;
+ int GradTitlebarColors              = 40;
+ Bool OnTopPager                     = False;
+ double ShiftMoveRatio               = 1.0;
+@@ -226,6 +230,9 @@ XColor StartMenuLogoColor;	// black
+ XColor CursorColor;		// white
+ XColor TooltipColor;		// lightYellow
+ XColor TooltipStringColor;	// black
++XColor FlatBorderColor;		// darkGray
++XColor FlatAccentColor;		// blue
++XColor FlatCloseColor;		// red
+ 
+ /*
+  * Default fonts
+@@ -360,6 +367,8 @@ VariableTable varTable[] =
+    {"GradTaskbarMotion",	F_BOOL,		&GradTaskbarMotion},
+    {"GradTaskbarMotionSpeed",	F_POSITIVE,	&GradTaskbarMotionSpeed},
+    {"GradTitlebar",		F_BOOL,		&GradTitlebar},
++   {"FlatStyle",		F_BOOL,		&FlatStyle},
++   {"CornerRadius",		F_NATURAL,	&CornerRadius},
+    {"GradTitlebarColors",	F_POSITIVE,	&GradTitlebarColors},
+    {"OnTopPager",               F_BOOL,         &OnTopPager},
+    {"IconSize",			F_POSITIVE,	&IconSize},
+@@ -468,9 +477,14 @@ VariableTable varTable[] =
+    {"DesktopActiveColor",	F_COLOR,	&DesktopActiveColor},
+    {"StartMenuLogoColor",	F_COLOR,	&StartMenuLogoColor},
+    {"CursorColor",		F_COLOR,	&CursorColor},
++   {"FlatBorderColor",		F_COLOR,	&FlatBorderColor},
++   {"FlatAccentColor",		F_COLOR,	&FlatAccentColor},
++   {"FlatCloseColor",		F_COLOR,	&FlatCloseColor},
+    {"TooltipColor",		F_COLOR,	&TooltipColor},
+    {"TooltipStringColor",	F_COLOR,	&TooltipStringColor},
+    {"DefaultFont",		F_STRING,	&DefaultFont},
++   {"SmoothFont",		F_STRING,	&SmoothFont},
++   {"SmoothBoldFont",		F_STRING,	&SmoothBoldFont},
+    {"TitleFont",		F_STRING,	&TitleFont},
+    {"TaskbarFont",		F_STRING,	&TaskbarFont},
+    {"TaskbarBoldFont",		F_STRING,	&TaskbarBoldFont},
+diff --git a/src/qvwmrc.h b/src/qvwmrc.h
+index 3739048..1ffa60e 100644
+--- a/src/qvwmrc.h
++++ b/src/qvwmrc.h
+@@ -87,6 +87,13 @@ extern int GradMenuMapSpeed;
+ extern Bool GradTaskbarMotion;
+ extern int GradTaskbarMotionSpeed;
+ extern Bool GradTitlebar;
++extern Bool FlatStyle;
++extern int CornerRadius;
++extern const char* SmoothFont;
++extern const char* SmoothBoldFont;
++extern XColor FlatBorderColor;
++extern XColor FlatAccentColor;
++extern XColor FlatCloseColor;
+ extern int GradTitlebarColors;
+ extern Bool OnTopPager;
+ extern double ShiftMoveRatio;
+diff --git a/src/sbutton.cc b/src/sbutton.cc
+index 803d12a..09f9c44 100644
+--- a/src/sbutton.cc
++++ b/src/sbutton.cc
+@@ -63,6 +63,9 @@ void StartButton::DrawButton()
+ 
+ void StartButton::DrawActive()
+ {
++  if (FlatStyle)
++    return;
++
+   if (CheckState(PUSH)) {
+     XSetForeground(display, gcDash, black.pixel);
+     XDrawRectangle(display, frame, gcDash, 3, 3, rc.width - 7, rc.height - 7);
+@@ -71,6 +74,19 @@ void StartButton::DrawActive()
+ 
+ void StartButton::FillBackground()
+ {
++  if (FlatStyle) {
++    if (TaskbarImage) {
++      imgBack->SetBackground(None);
++      imgActiveBack->SetBackground(None);
++    }
++    if (CheckState(PUSH))
++      XSetWindowBackground(display, frame, ButtonActiveColor.pixel);
++    else
++      XSetWindowBackground(display, frame, ButtonColor.pixel);
++    XClearWindow(display, frame);
++    return;
++  }
++
+   if (CheckState(PUSH)) {
+     if (TaskbarImage) {
+       imgBack->SetBackground(None);
+diff --git a/src/string_button.cc b/src/string_button.cc
+index 9b2c989..ca84881 100644
+--- a/src/string_button.cc
++++ b/src/string_button.cc
+@@ -72,6 +72,13 @@ void StringButton::DrawButton()
+ 
+   XClearWindow(display, frame);
+ 
++  if (FlatStyle) {
++    // flat style: a one pixel outline, accent coloured while pressed
++    XSetForeground(display, ::gc, CheckState(PUSH) ? FlatAccentColor.pixel
++						    : FlatBorderColor.pixel);
++    XDrawRectangle(display, frame, ::gc, 0, 0, rc.width - 1, rc.height - 1);
++  }
++
+   XSetForeground(display, ::gc, ButtonStringColor.pixel);
+ 
+   if (state == PUSH)
+diff --git a/src/switcher.cc b/src/switcher.cc
+index d9b5a18..56f1d3a 100644
+--- a/src/switcher.cc
++++ b/src/switcher.cc
+@@ -596,6 +596,12 @@ void TaskSwitcher::DrawSwitcherContents( int current )
+ void TaskSwitcher::DrawTaskSwitcher()
+ {
+   XPoint xp[3];
++
++  if (FlatStyle) {
++    XSetForeground(display, gc, FlatBorderColor.pixel);
++    XDrawRectangle(display, frame, gc, 0, 0, rc.width - 1, rc.height - 1);
++    return;
++  }
+   
+   xp[0].x = rc.width - 2;
+   xp[0].y = 0;
+diff --git a/src/system_dialog.cc b/src/system_dialog.cc
+index ce8e0b3..56b0410 100644
+--- a/src/system_dialog.cc
++++ b/src/system_dialog.cc
+@@ -249,6 +249,12 @@ void SystemDialog::DrawDialog()
+   width = rc.width + 6;
+   height = rc.height + 7 + TITLE_HEIGHT;
+ 
++  if (FlatStyle) {
++    XSetForeground(display, ::gc, FlatBorderColor.pixel);
++    XDrawRectangle(display, parent, ::gc, 0, 0, width - 1, height - 1);
++    return;
++  }
++
+   xp[0].x = width - 2;
+   xp[0].y = 0;
+   xp[1].x = 0;
+@@ -305,7 +311,8 @@ void SystemDialog::DrawTitle()
+   ptTitle.x = 4;
+   ptTitle.y = (TITLE_HEIGHT-log.height)/2 - log.y;
+   
+-  XSetForeground(display, ::gc, white.pixel);
++  XSetForeground(display, ::gc,
++		 FlatStyle ? TitleStringActiveColor.pixel : white.pixel);
+   XmbDrawString(display, title, fsTitle, ::gc, ptTitle.x, ptTitle.y,
+ 		name, strlen(name));
+ }  
+diff --git a/src/taskbar.cc b/src/taskbar.cc
+index a8cc88d..fddedbb 100644
+--- a/src/taskbar.cc
++++ b/src/taskbar.cc
+@@ -728,6 +728,28 @@ void Taskbar::DrawTaskbarFrame()
+   if (hiding)
+     return;
+ 
++  if (FlatStyle) {
++    // flat style: one line between the taskbar and the desktop
++    XSetForeground(display, gc, FlatBorderColor.pixel);
++    switch (pos) {
++    case BOTTOM:
++      XDrawLine(display, frame, gc, rc[BOTTOM].x, 0, rc[BOTTOM].width-1, 0);
++      break;
++    case TOP:
++      XDrawLine(display, frame, gc, rc[TOP].x, rc[TOP].height-1,
++		rc[TOP].width-1, rc[TOP].height-1);
++      break;
++    case LEFT:
++      XDrawLine(display, frame, gc, rc[LEFT].width-1, rc[LEFT].y,
++		rc[LEFT].width-1, rc[LEFT].height-1);
++      break;
++    case RIGHT:
++      XDrawLine(display, frame, gc, 0, rc[RIGHT].y, 0, rc[RIGHT].height-1);
++      break;
++    }
++    return;
++  }
++
+   switch (pos) {
+   case BOTTOM:
+     XSetForeground(display, gc, gray.pixel);
+@@ -774,6 +796,9 @@ void Taskbar::DrawTaskbar()
+ 
+   XClearWindow(display, w);
+ 
++  if (FlatStyle)
++    return;
++
+   switch (pos) {
+   case BOTTOM:
+   case TOP:
+@@ -833,6 +858,9 @@ void Taskbar::DrawTaskbarBox()
+ 
+   DrawClock();
+ 
++  if (FlatStyle)
++    return;
++
+   xp[0].x = dTbox.width - 2;
+   xp[0].y = 0;
+   xp[1].x = 0;
+diff --git a/src/tbutton.cc b/src/tbutton.cc
+index 2465c48..9da9fd1 100644
+--- a/src/tbutton.cc
++++ b/src/tbutton.cc
+@@ -174,6 +174,17 @@ void TaskbarButton::DrawButton()
+   // Draw the title of the taskbar button.
+   DrawName();
+ 
++  if (FlatStyle && CheckState(PUSH) && focus) {
++    // accent bar under the focused window's button
++    int bw = rc.width / 3;
++
++    if (bw > 24)
++      bw = 24;
++    XSetForeground(display, gc, FlatAccentColor.pixel);
++    XFillRectangle(display, frame, gc, (rc.width - bw) / 2, rc.height - 3,
++		   bw, 3);
++  }
++
+   Button::DrawButton();
+ }
+ 
+@@ -183,6 +194,20 @@ void TaskbarButton::DrawButton()
+  */
+ void TaskbarButton::FillBackground()
+ {
++  if (FlatStyle) {
++    // flat style: plain colours, the focused window's button is lighter
++    if (TaskbarImage) {
++      imgBack->SetBackground(None);
++      imgActiveBack->SetBackground(None);
++    }
++    if (CheckState(PUSH))
++      XSetWindowBackground(display, frame, ButtonActiveColor.pixel);
++    else
++      XSetWindowBackground(display, frame, ButtonColor.pixel);
++    XClearWindow(display, frame);
++    return;
++  }
++
+   if (CheckState(PUSH) && focus) {
+     if (TaskbarImage) {
+       imgBack->SetBackground(None);
+diff --git a/src/util.cc b/src/util.cc
+index e544068..a835c86 100644
+--- a/src/util.cc
++++ b/src/util.cc
+@@ -40,6 +40,9 @@
+ #include <X11/Xlib.h>
+ #include <X11/Xlocale.h>
+ #include "main.h"
++#ifdef USE_XFT
++#include <X11/Xft/Xft.h>
++#endif
+ #include "misc.h"
+ #include "qvwm.h"
+ #include "menu.h"
+@@ -252,6 +255,200 @@ QvImage* CreateImage(const char* filename, Timer* timer)
+ /*
+  * GetFixName --
+  */
++#ifdef USE_XFT
++static XftFont* xftNormal = NULL;
++static XftFont* xftBold = NULL;
++
++static XftFont* SmoothFontFor(XFontSet fs)
++{
++  if (xftBold && fs == fsBoldTaskbar && fs != fsTaskbar)
++    return xftBold;
++  return xftNormal;
++}
++
++// True if the bytes are well-formed UTF-8; anything else is drawn as Latin-1.
++static Bool IsUtf8(const char* str, int len)
++{
++  const unsigned char* s = (const unsigned char*)str;
++  int i = 0;
++
++  while (i < len) {
++    int n;
++
++    if (s[i] < 0x80) n = 0;
++    else if ((s[i] & 0xe0) == 0xc0) n = 1;
++    else if ((s[i] & 0xf0) == 0xe0) n = 2;
++    else if ((s[i] & 0xf8) == 0xf0) n = 3;
++    else return False;
++    if (n > 0 && i + n >= len)
++      return False;
++    for (int j = 1; j <= n; j++)
++      if ((s[i + j] & 0xc0) != 0x80)
++	return False;
++    i += n + 1;
++  }
++  return True;
++}
++#endif
++
++#ifdef USE_XFT
++/*
++ * OpenSmoothFont --
++ *   "/dir/font.ttf:13" opens exactly that file at 13 pixels, whatever fonts
++ *   the system has installed; anything else is a fontconfig pattern such
++ *   as "Sans:pixelsize=13".
++ */
++static XftFont* OpenSmoothFont(const char* spec)
++{
++  if (spec[0] != '/')
++    return XftFontOpenName(display, screen, spec);
++
++  char* file = new char[strlen(spec) + 1];
++  double size = 13;
++  int count;
++
++  strcpy(file, spec);
++  char* colon = strrchr(file, ':');
++  if (colon) {
++    *colon = '\0';
++    if (atof(colon + 1) > 0)
++      size = atof(colon + 1);
++  }
++
++  FcPattern* pat = FcFreeTypeQuery((const FcChar8*)file, 0, NULL, &count);
++  delete [] file;
++  if (pat == NULL)
++    return NULL;
++
++  FcPatternAddDouble(pat, FC_PIXEL_SIZE, size);
++  XftDefaultSubstitute(display, screen, pat);
++
++  XftFont* font = XftFontOpenPattern(display, pat);
++  if (font == NULL)
++    FcPatternDestroy(pat);
++  return font;
++}
++#endif
++
++/*
++ * InitSmoothFont --
++ *   Open the font named by SmoothFont.  Without it text is drawn as before.
++ */
++void InitSmoothFont()
++{
++#ifdef USE_XFT
++  if (xftNormal) {
++    XftFontClose(display, xftNormal);
++    xftNormal = NULL;
++  }
++  if (xftBold) {
++    XftFontClose(display, xftBold);
++    xftBold = NULL;
++  }
++  if (SmoothFont == NULL || *SmoothFont == '\0')
++    return;
++
++  xftNormal = OpenSmoothFont(SmoothFont);
++  if (xftNormal == NULL) {
++    QvwmError("Can't open smooth font '%s'", SmoothFont);
++    return;
++  }
++  if (SmoothBoldFont && *SmoothBoldFont)
++    xftBold = OpenSmoothFont(SmoothBoldFont);
++#else
++  if (SmoothFont && *SmoothFont)
++    QvwmError("SmoothFont is set, but this qvwm was built without Xft");
++#endif
++}
++
++int QvTextExtents(XFontSet fs, const char* str, int len,
++		  XRectangle* ink, XRectangle* log)
++{
++#ifdef USE_XFT
++  XftFont* font = SmoothFontFor(fs);
++
++  if (font) {
++    XGlyphInfo gi;
++
++    if (IsUtf8(str, len))
++      XftTextExtentsUtf8(display, font, (const FcChar8*)str, len, &gi);
++    else
++      XftTextExtents8(display, font, (const FcChar8*)str, len, &gi);
++
++    ink->x = -gi.x;
++    ink->y = -gi.y;
++    ink->width = gi.width;
++    ink->height = gi.height;
++    log->x = 0;
++    log->y = -font->ascent;
++    log->width = gi.xOff;
++    log->height = font->ascent + font->descent;
++
++    return gi.xOff;
++  }
++#endif
++  return (XmbTextExtents)(fs, str, len, ink, log);
++}
++
++void QvDrawString(Display* dpy, Drawable d, XFontSet fs, GC dgc,
++		  int x, int y, const char* str, int len)
++{
++#ifdef USE_XFT
++  XftFont* font = SmoothFontFor(fs);
++
++  if (font && len > 0) {
++    static unsigned long lastPixel;
++    static XftColor lastColor;
++    static Bool haveColor = False;
++    XGCValues gv;
++    Window rw;
++    int gx, gy;
++    unsigned int gw, gh, gb, gdepth;
++    XftDraw* draw;
++    XftColor color;
++
++    XGetGCValues(dpy, dgc, GCForeground, &gv);
++    if (!XGetGeometry(dpy, d, &rw, &gx, &gy, &gw, &gh, &gb, &gdepth))
++      return;
++
++    if (gdepth == 1) {
++      // shape masks: the pixel is 0 or 1, no smoothing possible
++      draw = XftDrawCreateBitmap(dpy, d);
++      color.pixel = gv.foreground;
++      color.color.red = color.color.green = color.color.blue = 0;
++      color.color.alpha = 0xffff;
++    }
++    else {
++      draw = XftDrawCreate(dpy, d, DefaultVisual(dpy, screen), colormap);
++      if (!haveColor || lastPixel != gv.foreground) {
++	XColor xc;
++
++	xc.pixel = gv.foreground;
++	XQueryColor(dpy, colormap, &xc);
++	lastColor.pixel = xc.pixel;
++	lastColor.color.red = xc.red;
++	lastColor.color.green = xc.green;
++	lastColor.color.blue = xc.blue;
++	lastColor.color.alpha = 0xffff;
++	lastPixel = gv.foreground;
++	haveColor = True;
++      }
++      color = lastColor;
++    }
++    if (draw == NULL)
++      return;
++
++    if (IsUtf8(str, len))
++      XftDrawStringUtf8(draw, &color, font, x, y, (const FcChar8*)str, len);
++    else
++      XftDrawString8(draw, &color, font, x, y, (const FcChar8*)str, len);
++    XftDrawDestroy(draw);
++    return;
++  }
++#endif
++  (XmbDrawString)(dpy, d, fs, dgc, x, y, str, len);
++}
++
+ char* GetFixName(XFontSet& fs, const char* name, int width)
+ {
+   const int dotWidth = 11;
+diff --git a/src/window.cc b/src/window.cc
+index 9bd0240..626c5cc 100644
+--- a/src/window.cc
++++ b/src/window.cc
+@@ -420,6 +420,61 @@ void Qvwm::LowerWindow()
+   }
+ }
+ 
++/*
++ * SetRoundShape --
++ *   Give the frame rounded corners (flat style with CornerRadius), or make
++ *   it rectangular again.
++ */
++void Qvwm::SetRoundShape()
++{
++#ifdef USE_SHAPE
++  if (!shapeSupport || this == rootQvwm || !FlatStyle || CornerRadius <= 0)
++    return;
++
++  int r = GetCornerRadius();
++
++  if (r == 0) {
++    if (roundShaped) {
++      XShapeCombineMask(display, frame, ShapeBounding, 0, 0, None, ShapeSet);
++      roundShaped = False;
++    }
++    return;
++  }
++
++  XRectangle* rect = new XRectangle[r * 2 + 1];
++  int n = 0;
++
++  for (int y = 0; y < r; y++) {
++    int in = RoundInset(r, y);
++
++    if (rc.width - in * 2 <= 0)
++      continue;
++    rect[n].x = in;
++    rect[n].y = y;
++    rect[n].width = rc.width - in * 2;
++    rect[n].height = 1;
++    n++;
++    rect[n].x = in;
++    rect[n].y = rc.height - 1 - y;
++    rect[n].width = rc.width - in * 2;
++    rect[n].height = 1;
++    n++;
++  }
++  if (rc.height - r * 2 > 0) {
++    rect[n].x = 0;
++    rect[n].y = r;
++    rect[n].width = rc.width;
++    rect[n].height = rc.height - r * 2;
++    n++;
++  }
++
++  XShapeCombineRectangles(display, frame, ShapeBounding, 0, 0, rect, n,
++			  ShapeSet, Unsorted);
++  roundShaped = True;
++  delete [] rect;
++#endif
++}
++
+ /*
+  * SetShape --
+  *   Transparentize the shaped window.
