@@ -1,0 +1,4 @@
+# Build results
+*.tcz
+*.tcz.dep
+*.tcz.md5.txt
