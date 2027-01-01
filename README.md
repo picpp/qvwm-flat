@@ -4,7 +4,8 @@ A patch for the window manager qvwm that replaces its Windows 95 look with a fla
 
 The patch adds four things to qvwm 1.1.12:
 
-- **Flat drawing.** Window frames, title buttons, taskbar, menus and dialogs lose their raised 3D edges. The title buttons are drawn as thin line symbols; the close button turns red while pressed.
+- **Flat drawing.** Window frames, title buttons, taskbar, menus and dialogs lose their raised 3D edges. The title buttons are drawn as thin line symbols; the close button turns red under the pointer.
+- **Hover highlights.** The title buttons, the Start button and the taskbar buttons of windows that are not active change colour while the pointer is over them.
 - **Rounded window corners**, with a radius you set. Maximised windows stay square.
 - **Colours for every part**, so that a light and a dark theme are possible. Both themes come with the extension.
 - **Smooth text.** Title bars, menus, taskbar, dialogs and icon labels can be drawn in a TrueType font with smoothed edges instead of the old X bitmap fonts. The extension brings the font Selawik and both themes use it.
@@ -17,7 +18,7 @@ What it does not do: there is no translucency or blur, the Start button stays on
 
 | File | What it is |
 | --- | --- |
-| [qvwm-flat.patch](qvwm-flat.patch) | The changes to the qvwm source, 23 files |
+| [qvwm-flat.patch](qvwm-flat.patch) | The changes to the qvwm source, 24 files |
 | [build-qvwm-flat.sh](build-qvwm-flat.sh) | Fetches the source and the font, applies the patch, builds and packs `qvwm-flat.tcz` |
 | [themes/flat-light.qvwm-theme](themes/flat-light.qvwm-theme) | Light theme |
 | [themes/flat-dark.qvwm-theme](themes/flat-dark.qvwm-theme) | Dark theme |
@@ -100,8 +101,10 @@ They go into the `[Variables]` section of a theme or of `~/.qvwmrc`.
 | `FlatStyle` | `True` turns the flat drawing on. With `False` qvwm looks and behaves as before | `False` |
 | `CornerRadius` | Radius of the window corners in pixels, at most 16. `0` means square. Only with `FlatStyle` | `0` |
 | `FlatBorderColor` | The one pixel outline of windows, menus and dialogs, separators, and the pressed state of title buttons | dark grey |
-| `FlatAccentColor` | The bar under the active window's taskbar button, and pressed dialog buttons | blue |
-| `FlatCloseColor` | Background of the close button while it is pressed | red |
+| `FlatAccentColor` | The short bar under the icon of the active window's taskbar button, and pressed dialog buttons | blue |
+| `FlatCloseColor` | Background of the close button while the pointer is over it or it is pressed | red |
+| `FlatHoverColor` | Background of the minimise and maximise buttons while the pointer is over them | grey |
+| `ButtonHoverColor` | Background of the Start button and of taskbar buttons while the pointer is over them. The active window's button keeps `ButtonActiveColor` | grey |
 | `SmoothFont` | Font for all text qvwm draws. Either a font file and a size in pixels, `"/folder/font.ttf:13"`, or a fontconfig pattern such as `"Sans:pixelsize=13"`. Works with or without `FlatStyle` | not set: bitmap fonts |
 | `SmoothBoldFont` | The same for the active window's taskbar button, used when `UseBoldFont` is `True`. Without it that button uses `SmoothFont` | not set |
 
@@ -119,6 +122,8 @@ With the current version, which has smooth text:
 - **That the text really is Selawik, on Tiny Core in the emulator:** with the font file's name changed in the setting, qvwm fell back to the bitmap fonts and the text looked different.
 - **On a virtual screen on the build PC, not on Tiny Core:** smooth text in title bars, the start menu, taskbar buttons, the clock and icon labels, in both themes; a window title with the letter ö; a title too long for its taskbar button; three theme switches in a row.
 - **The classic choice, in the same emulator with a later ISO and the same extension:** the menu entry Classic under Start → Settings → Appearance, chosen with the keyboard; `tc-theme light` and `tc-theme classic` in a terminal that stayed open; `tc-theme toggle` from classic, which went to dark; a restart, which kept the classic look.
+- **Hover highlights, on the virtual screen on the build PC:** in both themes, the pointer over minimise, maximise and close, over the Start button and over the taskbar button of a window that is not active; the active window's taskbar button, which does not change; a pressed title button, which is darker than a hovered one; a button pressed, left with the button held, and released; and a window minimised through its button and restored, whose button is not left highlighted.
+- **Hover highlights and the accent bar, on Tiny Core 17.1 in the emulator:** an installation from an ISO with this extension; the pointer over the close button (red) and over the maximise button (grey); the accent bar at the left under the icon of the active window's taskbar button. The Start button's highlight was not confirmed there: in the light theme it is a small change in brightness, and the full-screen picture did not show it clearly.
 - **Build:** `build-qvwm-flat.sh` ran from a fresh copy of the source and produced the extension used in the emulator test.
 
 With the version before smooth text, and not repeated since:
