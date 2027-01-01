@@ -1,0 +1,82 @@
+;
+; flat-dark.qvwm-theme
+;
+;   Flat dark theme for the patched qvwm (FlatStyle, CornerRadius, SmoothFont).
+;
+[Variables]
+FlatStyle		= True
+CornerRadius		= 8
+FlatBorderColor		= "#4a4a4a"
+FlatAccentColor		= "#60cdff"
+FlatCloseColor		= "#c42b1c"
+
+DefaultFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+
+; smooth text in the font Selawik, which comes with the extension;
+; font file and size in pixels. Without this line text is drawn in the
+; bitmap fonts named here
+SmoothFont		= "/usr/local/share/qvwm/fonts/selawk.ttf:13"
+
+; desktop
+DesktopColor		= "#0b3a66"
+DesktopActiveColor	= "#60cdff"
+CursorColor		= white
+
+; titlebar
+FrameTitleHeight	= 28
+GradTitlebar		= False
+TitlebarColor		= "#202020"
+TitlebarColor2		= "#202020"
+TitlebarActiveColor	= "#202020"
+TitlebarActiveColor2	= "#202020"
+TitleStringColor	= "#7d7d7d"
+TitleStringActiveColor	= "#ffffff"
+TitleFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+
+; frame
+FrameBorderWidth	= 1
+FrameColor		= "#202020"
+FrameActiveColor	= "#202020"
+
+; taskbar
+TaskbarButtonHeight	= 34
+TaskbarColor		= "#1c1c1c"
+ClockStringColor	= "#ffffff"
+UseBoldFont		= True
+TaskbarFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+TaskbarBoldFont		= "-*-*-bold-r-normal-*-14-*-*-*-*-*-*-*"
+
+; shortcut icons
+IconStringColor		= white
+IconStringActiveColor	= white
+IconFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+
+; menu
+MenuColor		= "#2c2c2c"
+MenuActiveColor		= "#3d3d3d"
+MenuStringColor		= "#ffffff"
+MenuStringActiveColor	= "#ffffff"
+CtrlMenuFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+StartMenuLogoColor	= "#60cdff"
+StartMenuFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+CascadeMenuFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+
+; dialog
+DialogColor		= "#202020"
+DialogStringColor	= "#ffffff"
+DialogFont		= "-*-*-medium-r-normal-*-14-*-*-*-*-*-*-*"
+
+; switcher
+SwitcherColor		= "#2c2c2c"
+SwitcherActiveColor	= "#60cdff"
+SwitcherStringColor	= "#ffffff"
+
+; buttons (taskbar buttons, dialog buttons)
+ButtonColor		= "#1c1c1c"
+ButtonActiveColor	= "#2d2d2d"
+ButtonStringColor	= "#ffffff"
+ButtonStringActiveColor	= "#ffffff"
+
+; tooltip
+TooltipColor		= "#2c2c2c"
+TooltipStringColor	= "#ffffff"
